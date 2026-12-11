@@ -122,6 +122,151 @@ body.play-page {
   gap: 16px;
 }
 
+/* Compact Jetish-style top progress bar (visible during active play & reveal) */
+.compact-topbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: rgba(11, 31, 14, 0.85);
+  border: 1px solid var(--play-border);
+  backdrop-filter: blur(10px);
+}
+
+.compact-topbar .hole-dots {
+  flex: 1;
+  margin-top: 0;
+}
+
+.topbar-num {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--play-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar-streak {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--play-gold);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Full-screen cinematic golf ball flight overlay (Jetish-style) */
+.shot-cinema {
+  position: fixed;
+  inset: 0;
+  z-index: 260;
+  background: radial-gradient(circle at 50% 20%, #103247 0%, #081924 55%, #051109 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  animation: cinemaFadeIn 0.22s ease-out;
+}
+
+.shot-cinema.hidden {
+  display: none;
+}
+
+@keyframes cinemaFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.shot-cinema-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.shot-cinema-overlay {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 130px;
+  pointer-events: none;
+  text-align: center;
+}
+
+.cinema-delta-pill {
+  padding: 12px 26px;
+  border-radius: 999px;
+  background: rgba(6, 18, 12, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55);
+  font-size: clamp(1.9rem, 6vw, 2.7rem);
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+  backdrop-filter: blur(8px);
+}
+
+.cinema-delta-pill.positive {
+  border-color: rgba(106, 232, 85, 0.48);
+  color: #ffffff;
+}
+
+.cinema-delta-pill.negative {
+  border-color: rgba(240, 101, 101, 0.55);
+  color: #ffb3b3;
+}
+
+.cinema-delta-pill.golden {
+  border-color: rgba(224, 185, 106, 0.75);
+  color: #ffe299;
+}
+
+.cinema-badge {
+  font-size: 1.55rem;
+  font-weight: 900;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: var(--play-lime);
+  text-shadow: 0 0 22px rgba(106, 232, 85, 0.7);
+  animation: badgePop 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cinema-badge.golden {
+  color: var(--play-gold);
+  text-shadow: 0 0 24px rgba(224, 185, 106, 0.85);
+}
+
+.cinema-badge.miss {
+  color: #f06565;
+  text-shadow: 0 0 18px rgba(240, 101, 101, 0.6);
+}
+
+.cinema-subbadge {
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(6, 18, 12, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #eef5ee;
+}
+
+.cinema-tap-hint {
+  margin-top: 22px;
+  font-size: 0.76rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.52);
+}
+
+@keyframes badgePop {
+  0% { opacity: 0; transform: scale(0.72) translateY(8px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
 /* FLIGHT ALTITUDE STAGE */
 .flight-stage {
   background: var(--play-surface);

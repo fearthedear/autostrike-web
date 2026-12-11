@@ -9,6 +9,10 @@
   const MAX_ALTITUDE = 10000;
 
   const dom = {
+    compactTopbar: document.getElementById('compact-topbar'),
+    topbarNum: document.getElementById('topbar-num'),
+    topbarStreak: document.getElementById('topbar-streak'),
+    flightStage: document.getElementById('flight-stage'),
     hudModeLabel: document.getElementById('hud-mode-label'),
     hudHoleProgress: document.getElementById('hud-hole-progress'),
     hudAltitude: document.getElementById('hud-altitude'),
@@ -16,10 +20,15 @@
     flightSky: document.getElementById('flight-sky'),
     flightPath: document.getElementById('flight-path'),
     flightArea: document.getElementById('flight-area'),
-    flightSegmentGlow: document.getElementById('flight-segment-glow'),
     ballMarker: document.getElementById('golf-ball-marker'),
     ballDelta: document.getElementById('ball-delta'),
     holeDots: document.getElementById('hole-dots'),
+
+    shotCinema: document.getElementById('shot-cinema'),
+    shotCinemaCanvas: document.getElementById('shot-cinema-canvas'),
+    cinemaDeltaPill: document.getElementById('cinema-delta-pill'),
+    cinemaBadge: document.getElementById('cinema-badge'),
+    cinemaSubbadge: document.getElementById('cinema-subbadge'),
 
     screenStart: document.getElementById('screen-start'),
     screenPlay: document.getElementById('screen-play'),
@@ -86,6 +95,8 @@
     results: [],
     timerId: null,
     flightAnimId: null,
+    cinemaDoneCb: null,
+    cinemaAutoTimerId: null,
     liveDisplayAltitude: 0,
     liveStepFraction: 0,
     roundStartedAt: 0,
@@ -199,6 +210,16 @@
     [dom.screenStart, dom.screenPlay, dom.screenReveal, dom.screenSummary].forEach((el) => {
       el.classList.toggle('hidden', el !== activeEl);
     });
+    // Hide altitude/flight chart during start & active question so focus is 100% on the prompt.
+    // Show flight chart only between questions (reveal) and after the game (summary).
+    const showChart = activeEl === dom.screenReveal || activeEl === dom.screenSummary;
+    if (dom.flightStage) {
+      dom.flightStage.classList.toggle('hidden', !showChart);
+    }
+    const showTopbar = activeEl !== dom.screenStart;
+    if (dom.compactTopbar) {
+      dom.compactTopbar.classList.toggle('hidden', !showTopbar);
+    }
   }
 
   function renderHoleDots() {
@@ -224,11 +245,21 @@
       cancelAnimationFrame(state.flightAnimId);
       state.flightAnimId = null;
     }
-    dom.ballMarker.classList.remove('is-climbing', 'is-diving', 'is-golden', 'is-burst');
-    dom.flightSky.classList.remove('flight-climbing', 'flight-diving');
-    if (dom.flightSegmentGlow) {
-      dom.flightSegmentGlow.setAttribute('opacity', '0');
+    if (state.cinemaAutoTimerId) {
+      clearTimeout(state.cinemaAutoTimerId);
+      state.cinemaAutoTimerId = null;
     }
+    state.cinemaDoneCb = null;
+    if (dom.shotCinema) {
+      dom.shotCinema.classList.add('hidden');
+    }
+  }
+
+  function finishCinemaEarly() {
+    if (!state.cinemaDoneCb) return;
+    const cb = state.cinemaDoneCb;
+    cancelFlightAnimation();
+    cb();
   }
 
   function updateFlightVisual(displayAltitude, stepFraction, opts) {
@@ -256,7 +287,6 @@
       points.push(toCoord(i, hist[i]));
     }
 
-    // Live sinking or animated in-flight point
     const effectiveStep = typeof stepFraction === 'number' ? stepFraction : hist.length - 1;
     if (typeof stepFraction === 'number' && stepFraction > hist.length - 1) {
       points.push(toCoord(stepFraction, clampedAlt));
@@ -282,13 +312,6 @@
     dom.flightArea.setAttribute('d', areaD);
     dom.flightArea.setAttribute('fill', isDiving ? 'url(#diveGrad)' : 'url(#trailGrad)');
 
-    if (dom.flightSegmentGlow && options.glowFrom) {
-      const p0 = toCoord(options.glowFrom.step, options.glowFrom.alt);
-      dom.flightSegmentGlow.setAttribute('d', `M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`);
-      dom.flightSegmentGlow.setAttribute('stroke', options.golden ? '#ffe082' : isDiving ? '#f06565' : '#a7f36b');
-      dom.flightSegmentGlow.setAttribute('opacity', '0.75');
-    }
-
     const leftPct = (last.x / width) * 100;
     const bottomPct = ((height - last.y) / height) * 100;
     dom.ballMarker.style.left = `${leftPct.toFixed(2)}%`;
@@ -296,71 +319,292 @@
   }
 
   /**
-   * Animate the golf ball climbing up or diving down after a guess,
-   * drawing its tracer arc and rolling the HUD altitude counter smoothly.
+   * Full-screen Jetish-style canvas golf ball launch / drop animation between guess and reveal.
+   * Renders parallax sky, drifting clouds, fairway horizon, sweeping glowing ball tracer,
+   * rotating 3D-shaded dimpled golf ball, impact sparkles, and a rolling +X / -X yds counter.
    */
-  function animateBallFlight({ fromStep, fromAlt, toStep, toAlt, historyBefore, isGolden, isDialed, netDelta }) {
+  function playShotCinema({ netDelta, isGolden, isDialed, ratingLabel, dialedBonus, onComplete }) {
     cancelFlightAnimation();
-    const goingUp = toAlt > fromAlt;
-    const goingDown = toAlt < fromAlt;
-    const durationMs = 820;
+    const canvas = dom.shotCinemaCanvas;
+    if (!dom.shotCinema || !canvas || !canvas.getContext) {
+      onComplete();
+      return;
+    }
+
+    const goingUp = netDelta > 0;
+    const goingDown = netDelta < 0;
+    const durationMs = 1550;
+    const holdMs = 450;
+
+    state.cinemaDoneCb = onComplete;
+    dom.shotCinema.classList.remove('hidden');
+
+    dom.cinemaDeltaPill.className = `cinema-delta-pill ${isGolden && goingUp ? 'golden' : goingDown ? 'negative' : 'positive'}`;
+    dom.cinemaDeltaPill.textContent = `${goingDown ? '-' : '+'}0 yds`;
+
+    dom.cinemaBadge.classList.add('hidden');
+    dom.cinemaSubbadge.classList.add('hidden');
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    // Procedural parallax clouds & wind streaks
+    const clouds = Array.from({ length: 7 }, (_, i) => ({
+      x: (W / 6) * i + Math.random() * 80,
+      y: H * (0.12 + (i % 4) * 0.14) + Math.random() * 30,
+      r: 36 + (i % 3) * 22,
+      speed: 0.6 + (i % 3) * 0.45
+    }));
+    const streaks = Array.from({ length: 18 }, () => ({
+      x: Math.random() * W,
+      y: Math.random() * H * 0.85,
+      len: 28 + Math.random() * 48,
+      speed: 4 + Math.random() * 6
+    }));
+    const sparks = Array.from({ length: isDialed || isGolden ? 24 : 10 }, (_, i) => {
+      const ang = (Math.PI * 2 * i) / (isDialed || isGolden ? 24 : 10) + Math.random() * 0.25;
+      return {
+        ang,
+        dist: 30 + Math.random() * 75,
+        size: 2 + Math.random() * 3.2
+      };
+    });
+
+    const trail = [];
     const startTs = performance.now();
+    let badgeShown = false;
 
-    dom.ballMarker.classList.remove('is-sinking');
-    if (goingUp) {
-      dom.ballMarker.classList.add('is-climbing');
-      dom.flightSky.classList.add('flight-climbing');
-    } else if (goingDown) {
-      dom.ballMarker.classList.add('is-diving');
-      dom.flightSky.classList.add('flight-diving');
-    }
-    if (isGolden) {
-      dom.ballMarker.classList.add('is-golden');
-    }
+    const accentColor = isGolden && goingUp ? '#e0b96a' : goingDown ? '#f06565' : '#6ae855';
+    const glowColor = isGolden && goingUp ? 'rgba(224, 185, 106, 0.7)' : goingDown ? 'rgba(240, 101, 101, 0.65)' : 'rgba(106, 232, 85, 0.7)';
 
-    // Arc lift adds a natural golf-shot loft on climbs and a slight drop curve on dives
-    const arcBoost = goingUp
-      ? Math.min(700, Math.max(180, (toAlt - fromAlt) * 0.22))
-      : goingDown
-        ? -Math.min(220, Math.max(60, (fromAlt - toAlt) * 0.18))
-        : 0;
+    function drawGolfBall(cx, cy, radius, spinRad) {
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      // Outer atmospheric glow
+      const halo = ctx.createRadialGradient(0, 0, radius * 0.6, 0, 0, radius * 2.4);
+      halo.addColorStop(0, glowColor);
+      halo.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 3D sphere shading
+      const grad = ctx.createRadialGradient(-radius * 0.35, -radius * 0.35, radius * 0.1, 0, 0, radius);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.68, '#e8efe9');
+      grad.addColorStop(1, '#9fb0a3');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Rotating dimples clipped inside ball
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, radius - 1, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.rotate(spinRad);
+      ctx.fillStyle = 'rgba(130, 148, 136, 0.42)';
+      const step = radius * 0.42;
+      for (let gx = -radius; gx <= radius; gx += step) {
+        for (let gy = -radius; gy <= radius; gy += step) {
+          const ox = (Math.round(gy / step) % 2) * (step * 0.5);
+          ctx.beginPath();
+          ctx.arc(gx + ox, gy, radius * 0.11, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      // Specular rim
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, radius - 0.6, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     const frame = (now) => {
-      const t = Math.min(1, (now - startTs) / durationMs);
-      // Ease out cubic for snappy launch and smooth apex
+      const elapsed = now - startTs;
+      const t = Math.min(1, elapsed / durationMs);
       const ease = 1 - Math.pow(1 - t, 3);
-      const curStep = fromStep + (toStep - fromStep) * ease;
-      const linearAlt = fromAlt + (toAlt - fromAlt) * ease;
-      const loft = Math.sin(t * Math.PI) * arcBoost;
-      const curAlt = Math.max(0, Math.min(MAX_ALTITUDE, linearAlt + loft));
 
-      updateFlightVisual(curAlt, curStep, {
-        historyOverride: historyBefore,
-        diving: goingDown,
-        golden: isGolden,
-        glowFrom: { step: fromStep, alt: fromAlt }
+      // Sky gradient shifts with climb vs drop
+      const sky = ctx.createLinearGradient(0, 0, 0, H);
+      if (goingDown) {
+        sky.addColorStop(0, '#18101c');
+        sky.addColorStop(0.55, '#1b1d28');
+        sky.addColorStop(1, '#0d1b12');
+      } else {
+        sky.addColorStop(0, '#071b2e');
+        sky.addColorStop(0.58, '#0c2c38');
+        sky.addColorStop(1, '#10361d');
+      }
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, W, H);
+
+      // Subtle moon / sun orb on right
+      ctx.fillStyle = 'rgba(235, 246, 255, 0.86)';
+      ctx.beginPath();
+      ctx.arc(W * 0.82, H * 0.24 + (goingUp ? ease * 36 : -ease * 24), 26, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Parallax clouds
+      const cloudShiftY = goingUp ? ease * 140 : goingDown ? -ease * 95 : 0;
+      clouds.forEach((c) => {
+        const cx = ((c.x - elapsed * 0.045 * c.speed) % (W + 180) + (W + 180)) % (W + 180) - 90;
+        const cy = c.y + cloudShiftY * c.speed;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+        ctx.beginPath();
+        ctx.arc(cx, cy, c.r, 0, Math.PI * 2);
+        ctx.arc(cx + c.r * 0.75, cy + 5, c.r * 0.72, 0, Math.PI * 2);
+        ctx.arc(cx - c.r * 0.7, cy + 7, c.r * 0.65, 0, Math.PI * 2);
+        ctx.fill();
       });
+
+      // Wind speed streaks
+      ctx.strokeStyle = goingDown ? 'rgba(240, 101, 101, 0.24)' : 'rgba(220, 255, 230, 0.22)';
+      ctx.lineWidth = 1.5;
+      streaks.forEach((s) => {
+        const sx = ((s.x - elapsed * 0.28 * s.speed) % (W + 120) + (W + 120)) % (W + 120) - 60;
+        const sy = ((s.y + (goingUp ? 1 : -1) * elapsed * 0.14 * s.speed) % H + H) % H;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + s.len, sy + (goingUp ? -s.len * 0.35 : s.len * 0.35));
+        ctx.stroke();
+      });
+
+      // Fairway horizon receding downward on climb (or rising up on dive)
+      const horizonY = goingUp
+        ? H * 0.72 + ease * H * 0.32
+        : goingDown
+          ? H * 0.88 - ease * H * 0.16
+          : H * 0.78;
+      if (horizonY < H + 40) {
+        const turf = ctx.createLinearGradient(0, horizonY, 0, H);
+        turf.addColorStop(0, '#1e5c29');
+        turf.addColorStop(1, '#09210e');
+        ctx.fillStyle = turf;
+        ctx.beginPath();
+        ctx.moveTo(0, horizonY + 18);
+        ctx.quadraticCurveTo(W * 0.5, horizonY - 22, W, horizonY + 18);
+        ctx.lineTo(W, H);
+        ctx.lineTo(0, H);
+        ctx.closePath();
+        ctx.fill();
+
+        // Flagstick silhouette on the green
+        const fx = W * 0.76;
+        const fy = horizonY + 4;
+        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx, fy - 34);
+        ctx.stroke();
+        ctx.fillStyle = '#e0b96a';
+        ctx.beginPath();
+        ctx.moveTo(fx, fy - 34);
+        ctx.lineTo(fx + 18, fy - 28);
+        ctx.lineTo(fx, fy - 22);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Golf ball trajectory across the sky
+      const startX = W * 0.14;
+      const endX = W * 0.64;
+      const startY = goingUp ? H * 0.66 : H * 0.28;
+      const endY = goingUp ? H * 0.26 : goingDown ? H * 0.68 : H * 0.44;
+      const loft = goingUp ? -Math.sin(t * Math.PI) * Math.min(130, H * 0.16) : goingDown ? Math.sin(t * Math.PI) * 35 : 0;
+      const bx = startX + (endX - startX) * ease;
+      const by = startY + (endY - startY) * ease + loft;
+
+      trail.push({ x: bx, y: by });
+      if (trail.length > 42) trail.shift();
+
+      // Glowing tapered shot tracer
+      if (trail.length > 2) {
+        for (let i = 1; i < trail.length; i++) {
+          const frac = i / trail.length;
+          ctx.strokeStyle = accentColor;
+          ctx.globalAlpha = frac * 0.85;
+          ctx.lineWidth = 1.5 + frac * 7.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(trail[i - 1].x, trail[i - 1].y);
+          ctx.lineTo(trail[i].x, trail[i].y);
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // Celebration burst rings + sparks near apex for Dialed / Golden shots
+      if (t > 0.65 && (isDialed || isGolden) && goingUp) {
+        const bt = (t - 0.65) / 0.35;
+        ctx.save();
+        ctx.strokeStyle = accentColor;
+        ctx.globalAlpha = (1 - bt) * 0.8;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(bx, by, 22 + bt * 85, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = isGolden ? '#ffe082' : '#b7ff9e';
+        sparks.forEach((sp) => {
+          const sx = bx + Math.cos(sp.ang) * sp.dist * bt;
+          const sy = by + Math.sin(sp.ang) * sp.dist * bt;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sp.size * (1 - bt * 0.5), 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      }
+
+      const spin = (goingDown ? -1 : 1) * elapsed * 0.014;
+      drawGolfBall(bx, by, 18 + Math.sin(t * Math.PI) * 3, spin);
+
+      // Rolling altitude delta readout
+      const rolled = Math.round(netDelta * ease);
+      const sign = rolled >= 0 ? '+' : '';
+      dom.cinemaDeltaPill.textContent = `${sign}${rolled.toLocaleString('en-US')} yds`;
+
+      if (!badgeShown && t >= 0.72) {
+        badgeShown = true;
+        if (isGolden && goingUp) {
+          dom.cinemaBadge.textContent = 'GOLDEN HOLE · 2×';
+          dom.cinemaBadge.className = 'cinema-badge golden';
+          dom.cinemaBadge.classList.remove('hidden');
+        } else if (isDialed) {
+          dom.cinemaBadge.textContent = 'DIALED';
+          dom.cinemaBadge.className = 'cinema-badge';
+          dom.cinemaBadge.classList.remove('hidden');
+          if (dialedBonus > 0) {
+            dom.cinemaSubbadge.textContent = `+${dialedBonus * 10} yds bonus`;
+            dom.cinemaSubbadge.classList.remove('hidden');
+          }
+        } else if (goingDown || netDelta === 0) {
+          dom.cinemaBadge.textContent = ratingLabel || 'DROP';
+          dom.cinemaBadge.className = 'cinema-badge miss';
+          dom.cinemaBadge.classList.remove('hidden');
+        }
+      }
 
       if (t < 1) {
         state.flightAnimId = requestAnimationFrame(frame);
       } else {
         state.flightAnimId = null;
-        updateFlightVisual(toAlt, toStep, {
-          diving: goingDown,
-          golden: isGolden
-        });
-        dom.ballMarker.classList.remove('is-climbing', 'is-diving');
-        dom.flightSky.classList.remove('flight-climbing', 'flight-diving');
-        if (dom.flightSegmentGlow) {
-          dom.flightSegmentGlow.setAttribute('opacity', '0');
-        }
-        if (goingUp && (isDialed || isGolden)) {
-          dom.ballMarker.classList.add('is-burst');
-          setTimeout(() => dom.ballMarker.classList.remove('is-burst', 'is-golden'), 800);
-        } else {
-          dom.ballMarker.classList.remove('is-golden');
-        }
-        flashBallDelta(netDelta);
+        state.cinemaAutoTimerId = setTimeout(() => {
+          finishCinemaEarly();
+        }, holdMs);
       }
     };
 
@@ -380,6 +624,8 @@
   function updateHudHeader() {
     const store = loadStorage();
     dom.hudStreak.textContent = `${store.streak || 0}🔥`;
+    if (dom.topbarStreak) dom.topbarStreak.textContent = `${store.streak || 0}🔥`;
+    if (dom.topbarNum) dom.topbarNum.textContent = `#${state.puzzleNumber}`;
     dom.hudModeLabel.textContent = state.mode === 'daily'
       ? `Daily Flight #${state.puzzleNumber}`
       : 'Practice Flight';
@@ -449,10 +695,8 @@
 
       if (elapsed <= Engine.GRACE_SECONDS) {
         dom.qSinkIndicator.textContent = 'Grace';
-        dom.ballMarker.classList.remove('is-sinking');
       } else {
         dom.qSinkIndicator.textContent = `-${sink} yds`;
-        dom.ballMarker.classList.add('is-sinking');
         if (remaining <= 7) {
           dom.timerWrap.classList.add('urgent');
           dom.timerBarFill.classList.add('urgent');
@@ -461,9 +705,6 @@
           dom.timerBarFill.classList.add('sinking');
         }
       }
-
-      const frac = index + Math.min(0.5, (elapsed / Engine.ROUND_SECONDS) * 0.5);
-      updateFlightVisual(liveAlt, frac, { diving: elapsed > Engine.GRACE_SECONDS && liveAlt < state.roundBaseAltitude });
 
       if (remaining <= 0) {
         finishRound(null, true);
@@ -491,28 +732,13 @@
     const newAltitude = Engine.applyAltitude(state.roundBaseAltitude, result);
     const actualDelta = newAltitude - state.roundBaseAltitude;
 
-    const historyBefore = state.altitudeHistory.slice();
-    const fromStep = state.liveStepFraction;
-    const fromAlt = state.liveDisplayAltitude;
-    const toStep = state.roundIndex + 1;
-
     state.altitude = newAltitude;
     state.altitudeHistory.push(newAltitude);
     state.results.push({ ...result, question: q, actualDelta });
 
-    animateBallFlight({
-      fromStep,
-      fromAlt,
-      toStep,
-      toAlt: newAltitude,
-      historyBefore,
-      isGolden: result.isGolden,
-      isDialed: result.isDialed,
-      netDelta: actualDelta
-    });
     renderHoleDots();
 
-    // Populate reveal screen
+    // Populate reveal screen (shown immediately after the full-screen golf ball flight animation)
     dom.revealRatingPill.textContent = result.ratingLabel;
     dom.revealRatingPill.className = `rating-pill ${result.rating}`;
     dom.revealGoldenPill.classList.toggle('hidden', !result.isGolden);
@@ -538,7 +764,21 @@
     dom.btnNextRound.textContent =
       state.roundIndex + 1 >= Engine.ROUNDS_PER_GAME ? 'See Final Scorecard →' : 'Next Hole →';
 
-    showScreen(dom.screenReveal);
+    playShotCinema({
+      netDelta: actualDelta,
+      isGolden: result.isGolden,
+      isDialed: result.isDialed,
+      ratingLabel: result.ratingLabel,
+      dialedBonus: result.dialedBonus,
+      onComplete: () => {
+        showScreen(dom.screenReveal);
+        updateFlightVisual(newAltitude, state.roundIndex + 1, {
+          diving: actualDelta < 0,
+          golden: result.isGolden
+        });
+        flashBallDelta(actualDelta);
+      }
+    });
   }
 
   function showSummary(savedPayload) {
@@ -730,6 +970,11 @@
     }
   }
 
+  // Tap/click on cinematic overlay skips straight to reveal
+  if (dom.shotCinema) {
+    dom.shotCinema.addEventListener('click', finishCinemaEarly);
+  }
+
   // Event listeners
   dom.btnStartDaily.addEventListener('click', () => startNewGame('daily'));
 
@@ -778,11 +1023,14 @@
     if (e.target === dom.modalDownload) closeDownload();
   });
 
-  // Keyboard shortcut: Enter advances from reveal screen
+  // Keyboard shortcut: Enter advances from cinema or reveal screen
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeHowTo();
       closeDownload();
+    } else if ((e.key === 'Enter' || e.key === ' ') && dom.shotCinema && !dom.shotCinema.classList.contains('hidden')) {
+      e.preventDefault();
+      finishCinemaEarly();
     } else if (e.key === 'Enter' && !dom.screenReveal.classList.contains('hidden')) {
       if (dom.modalHowTo.classList.contains('hidden') && dom.modalDownload.classList.contains('hidden')) {
         e.preventDefault();
