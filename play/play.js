@@ -25,7 +25,6 @@
     screenSummary: document.getElementById('screen-summary'),
 
     btnStartDaily: document.getElementById('btn-start-daily'),
-    btnStartPractice: document.getElementById('btn-start-practice'),
     startDailyStatus: document.getElementById('start-daily-status'),
 
     qCategory: document.getElementById('q-category'),
@@ -58,7 +57,6 @@
     summaryStreak: document.getElementById('summary-streak'),
     summaryEmojiStrip: document.getElementById('summary-emoji-strip'),
     btnShareScore: document.getElementById('btn-share-score'),
-    btnPlayPracticeAgain: document.getElementById('btn-play-practice-again'),
     shareFeedback: document.getElementById('share-feedback'),
     summaryRoundsList: document.getElementById('summary-rounds-list'),
     nextFlightNote: document.getElementById('next-flight-note'),
@@ -542,8 +540,6 @@
 
   // Event listeners
   dom.btnStartDaily.addEventListener('click', () => startNewGame('daily'));
-  dom.btnStartPractice.addEventListener('click', () => startNewGame('practice'));
-  dom.btnPlayPracticeAgain.addEventListener('click', () => startNewGame('practice'));
 
   dom.guessForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -616,7 +612,7 @@
 
     if (todayDone) {
       dom.btnStartDaily.textContent = `View Today's Scorecard (${todayDone.altitude.toLocaleString('en-US')} yds)`;
-      dom.startDailyStatus.textContent = `You already completed Daily Flight #${state.puzzleNumber}. Play Unlimited Practice or check back at 00:00 UTC.`;
+      dom.startDailyStatus.textContent = `You already completed Daily Flight #${state.puzzleNumber}. Check back at 00:00 UTC for the next flight.`;
     } else {
       dom.startDailyStatus.textContent = '';
       dom.startDailyStatus.classList.add('hidden');
