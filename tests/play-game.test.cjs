@@ -21,6 +21,7 @@ test('question bank has valid unique questions across multiple categories', () =
     assert.ok(typeof q.answer === 'number' && Number.isFinite(q.answer) && q.answer > 0, `invalid answer on ${q.id}`);
     assert.ok(q.prompt && q.prompt.length > 15, `prompt too short on ${q.id}`);
     assert.ok(q.fact && q.fact.length > 15, `fact too short on ${q.id}`);
+    assert.equal(q.placeholder, undefined, `placeholder must not leak hints on ${q.id}`);
   }
 
   assert.ok(categories.size >= 6, `expected >=6 categories, got ${categories.size}`);

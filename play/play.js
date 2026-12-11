@@ -243,7 +243,7 @@
     dom.qCategory.textContent = q.category;
     dom.qPrompt.textContent = q.prompt;
     dom.guessInput.value = '';
-    dom.guessInput.placeholder = q.placeholder || 'Enter number';
+    dom.guessInput.placeholder = q.type === 'year' ? 'Enter a 4-digit year' : 'Enter your estimate';
     dom.guessError.classList.add('hidden');
     dom.guessError.textContent = '';
 
