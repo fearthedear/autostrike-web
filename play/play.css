@@ -186,6 +186,65 @@ body.play-page {
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
+.sky-clouds {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  overflow: hidden;
+}
+
+.sky-cloud {
+  position: absolute;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  filter: blur(1px);
+  animation: cloudDrift 18s linear infinite;
+}
+
+.flight-sky.flight-climbing .sky-cloud {
+  animation-duration: 5.5s;
+  background: rgba(167, 243, 107, 0.12);
+}
+
+.flight-sky.flight-diving .sky-cloud {
+  animation-duration: 12s;
+  background: rgba(240, 101, 101, 0.1);
+}
+
+.cloud-1 {
+  width: 72px;
+  height: 14px;
+  top: 24px;
+  left: 110%;
+  animation-delay: -2s;
+}
+
+.cloud-2 {
+  width: 54px;
+  height: 10px;
+  top: 64px;
+  left: 110%;
+  animation-delay: -9s;
+}
+
+.cloud-3 {
+  width: 88px;
+  height: 12px;
+  top: 106px;
+  left: 110%;
+  animation-delay: -14s;
+}
+
+@keyframes cloudDrift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-760px);
+  }
+}
+
 .sky-altitude-lines {
   position: absolute;
   inset: 8px 10px 18px 10px;
@@ -233,24 +292,138 @@ body.play-page {
   position: absolute;
   z-index: 4;
   transform: translate(-50%, 50%);
-  transition: left 0.45s cubic-bezier(0.22, 1, 0.36, 1), bottom 0.35s cubic-bezier(0.22, 1, 0.36, 1);
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   pointer-events: none;
+  will-change: left, bottom, transform;
+}
+
+.ball-wake {
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  width: 34px;
+  height: 8px;
+  border-radius: 999px;
+  transform: translateY(-50%) scaleX(0);
+  transform-origin: right center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s, transform 0.2s;
+}
+
+.golf-ball-marker.is-climbing .ball-wake {
+  opacity: 0.9;
+  transform: translateY(-50%) rotate(18deg) scaleX(1.15);
+  background: linear-gradient(90deg, rgba(106, 232, 85, 0) 0%, rgba(167, 243, 107, 0.75) 100%);
+}
+
+.golf-ball-marker.is-golden .ball-wake {
+  opacity: 1;
+  transform: translateY(-50%) rotate(22deg) scaleX(1.35);
+  background: linear-gradient(90deg, rgba(224, 185, 106, 0) 0%, rgba(255, 219, 128, 0.95) 100%);
+}
+
+.golf-ball-marker.is-diving .ball-wake {
+  opacity: 0.85;
+  transform: translateY(-50%) rotate(-18deg) scaleX(1);
+  background: linear-gradient(90deg, rgba(240, 101, 101, 0) 0%, rgba(240, 101, 101, 0.75) 100%);
+}
+
+.ball-ring {
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%) scale(0.7);
+  opacity: 0;
+  pointer-events: none;
+  border: 2px solid var(--play-lime);
+}
+
+.golf-ball-marker.is-burst .ball-ring {
+  animation: ballBurst 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.golf-ball-marker.is-golden.is-burst .ball-ring {
+  border-color: var(--play-gold);
+}
+
+@keyframes ballBurst {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.8);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.6);
+  }
 }
 
 .ball-core {
+  position: relative;
   width: 28px;
   height: 28px;
   border-radius: 50%;
   background: #ffffff;
-  color: #0b240f;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.92rem;
   box-shadow: 0 0 0 3px rgba(106, 232, 85, 0.45), 0 4px 12px rgba(0, 0, 0, 0.5);
+  transition: box-shadow 0.25s, transform 0.25s;
+}
+
+.golf-ball-svg {
+  display: block;
+  width: 26px;
+  height: 26px;
+}
+
+.golf-ball-marker.is-climbing .ball-core {
+  box-shadow: 0 0 0 4px rgba(106, 232, 85, 0.65), 0 0 18px rgba(106, 232, 85, 0.6);
+  transform: scale(1.12);
+}
+
+.golf-ball-marker.is-climbing .golf-ball-svg {
+  animation: golfSpinUp 0.38s linear infinite;
+}
+
+.golf-ball-marker.is-golden .ball-core {
+  box-shadow: 0 0 0 4px rgba(224, 185, 106, 0.85), 0 0 22px rgba(255, 215, 105, 0.8);
+}
+
+.golf-ball-marker.is-diving .ball-core {
+  box-shadow: 0 0 0 4px rgba(240, 101, 101, 0.65), 0 0 16px rgba(240, 101, 101, 0.5);
+  transform: scale(0.94);
+}
+
+.golf-ball-marker.is-diving .golf-ball-svg {
+  animation: golfSpinDown 0.65s linear infinite;
+}
+
+.golf-ball-marker.is-sinking .ball-core {
+  box-shadow: 0 0 0 3px rgba(240, 180, 76, 0.55), 0 4px 10px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes golfSpinUp {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes golfSpinDown {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(-360deg);
+  }
 }
 
 .ball-delta {
@@ -772,6 +945,14 @@ body.play-page {
   background: rgba(0, 0, 0, 0.22);
   border-radius: 12px;
   margin-bottom: 14px;
+}
+
+.summary-global-stats {
+  text-align: center;
+  font-size: 0.86rem;
+  color: var(--play-gold);
+  font-weight: 600;
+  margin: -4px 0 14px;
 }
 
 .share-feedback {

@@ -13,8 +13,10 @@
     hudHoleProgress: document.getElementById('hud-hole-progress'),
     hudAltitude: document.getElementById('hud-altitude'),
     hudStreak: document.getElementById('hud-streak'),
+    flightSky: document.getElementById('flight-sky'),
     flightPath: document.getElementById('flight-path'),
     flightArea: document.getElementById('flight-area'),
+    flightSegmentGlow: document.getElementById('flight-segment-glow'),
     ballMarker: document.getElementById('golf-ball-marker'),
     ballDelta: document.getElementById('ball-delta'),
     holeDots: document.getElementById('hole-dots'),
@@ -56,6 +58,7 @@
     summaryPoints: document.getElementById('summary-points'),
     summaryStreak: document.getElementById('summary-streak'),
     summaryEmojiStrip: document.getElementById('summary-emoji-strip'),
+    summaryGlobalStats: document.getElementById('summary-global-stats'),
     btnShareScore: document.getElementById('btn-share-score'),
     shareFeedback: document.getElementById('share-feedback'),
     summaryRoundsList: document.getElementById('summary-rounds-list'),
@@ -82,25 +85,83 @@
     altitudeHistory: [0],
     results: [],
     timerId: null,
+    flightAnimId: null,
+    liveDisplayAltitude: 0,
+    liveStepFraction: 0,
     roundStartedAt: 0,
     roundBaseAltitude: 0,
     deltaTimeoutId: null
   };
 
+  function generatePlayerId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID().replace(/-/g, '');
+    }
+    return `p_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+  }
+
   function loadStorage() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return { streak: 0, lastCompletedDate: null, dailyCompletions: {} };
+      if (!raw) {
+        const fresh = { playerId: generatePlayerId(), streak: 0, lastCompletedDate: null, dailyCompletions: {} };
+        saveStorage(fresh);
+        return fresh;
+      }
       const parsed = JSON.parse(raw);
-      return {
+      const store = {
+        playerId: typeof parsed.playerId === 'string' && parsed.playerId.length >= 8 ? parsed.playerId : generatePlayerId(),
         streak: Number(parsed.streak) || 0,
         lastCompletedDate: parsed.lastCompletedDate || null,
         dailyCompletions: parsed.dailyCompletions && typeof parsed.dailyCompletions === 'object'
           ? parsed.dailyCompletions
           : {}
       };
+      if (!parsed.playerId) saveStorage(store);
+      return store;
     } catch (_) {
-      return { streak: 0, lastCompletedDate: null, dailyCompletions: {} };
+      return { playerId: generatePlayerId(), streak: 0, lastCompletedDate: null, dailyCompletions: {} };
+    }
+  }
+
+  function renderGlobalStats(stats) {
+    if (!dom.summaryGlobalStats || !stats || !stats.plays) return;
+    const playsLabel = stats.plays === 1 ? '1 golfer' : `${stats.plays.toLocaleString('en-US')} golfers`;
+    const avgPart = `Avg today: ${Number(stats.avgAltitude || 0).toLocaleString('en-US')} yds`;
+    const pctPart = typeof stats.percentile === 'number' && stats.plays >= 2
+      ? ` · Better than ${stats.percentile}% of players`
+      : '';
+    dom.summaryGlobalStats.textContent = `Today's field: ${playsLabel} · ${avgPart}${pctPart}`;
+    dom.summaryGlobalStats.classList.remove('hidden');
+  }
+
+  async function syncDailyGameToCloudflare(payload) {
+    try {
+      const res = await fetch('/api/flight-games', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.ok && data.stats) {
+        renderGlobalStats(data.stats);
+      }
+    } catch (_) {
+      // Non-blocking: local scorecard still works offline
+    }
+  }
+
+  async function fetchDailyStats(dateKey, altitude) {
+    try {
+      const res = await fetch(`/api/flight-games?dateKey=${encodeURIComponent(dateKey)}&altitude=${encodeURIComponent(altitude)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data && data.ok && data.stats) {
+        renderGlobalStats(data.stats);
+      }
+    } catch (_) {
+      // Non-blocking
     }
   }
 
@@ -158,7 +219,20 @@
     }
   }
 
-  function updateFlightVisual(displayAltitude, stepFraction) {
+  function cancelFlightAnimation() {
+    if (state.flightAnimId) {
+      cancelAnimationFrame(state.flightAnimId);
+      state.flightAnimId = null;
+    }
+    dom.ballMarker.classList.remove('is-climbing', 'is-diving', 'is-golden', 'is-burst');
+    dom.flightSky.classList.remove('flight-climbing', 'flight-diving');
+    if (dom.flightSegmentGlow) {
+      dom.flightSegmentGlow.setAttribute('opacity', '0');
+    }
+  }
+
+  function updateFlightVisual(displayAltitude, stepFraction, opts) {
+    const options = opts || {};
     const clampedAlt = Math.max(0, Math.min(MAX_ALTITUDE, Math.round(displayAltitude)));
     dom.hudAltitude.textContent = clampedAlt.toLocaleString('en-US');
 
@@ -171,20 +245,25 @@
     const plotW = width - padLeft - padRight;
     const plotH = height - padTop - padBottom;
 
+    const toCoord = (step, alt) => ({
+      x: padLeft + (Math.max(0, Math.min(Engine.ROUNDS_PER_GAME, step)) / Engine.ROUNDS_PER_GAME) * plotW,
+      y: height - padBottom - (Math.max(0, Math.min(MAX_ALTITUDE, alt)) / MAX_ALTITUDE) * plotH
+    });
+
     const points = [];
-    const hist = state.altitudeHistory;
+    const hist = options.historyOverride || state.altitudeHistory;
     for (let i = 0; i < hist.length; i++) {
-      const x = padLeft + (i / Engine.ROUNDS_PER_GAME) * plotW;
-      const y = height - padBottom - (Math.min(MAX_ALTITUDE, hist[i]) / MAX_ALTITUDE) * plotH;
-      points.push({ x, y });
+      points.push(toCoord(i, hist[i]));
     }
 
-    // Live sinking point during an active round
+    // Live sinking or animated in-flight point
+    const effectiveStep = typeof stepFraction === 'number' ? stepFraction : hist.length - 1;
     if (typeof stepFraction === 'number' && stepFraction > hist.length - 1) {
-      const x = padLeft + (Math.min(Engine.ROUNDS_PER_GAME, stepFraction) / Engine.ROUNDS_PER_GAME) * plotW;
-      const y = height - padBottom - (clampedAlt / MAX_ALTITUDE) * plotH;
-      points.push({ x, y });
+      points.push(toCoord(stepFraction, clampedAlt));
     }
+
+    state.liveDisplayAltitude = clampedAlt;
+    state.liveStepFraction = effectiveStep;
 
     if (points.length === 1) {
       points.push({ x: points[0].x + 2, y: points[0].y });
@@ -197,13 +276,95 @@
     const first = points[0];
     const areaD = `${lineD} L ${last.x.toFixed(1)} ${(height - padBottom).toFixed(1)} L ${first.x.toFixed(1)} ${(height - padBottom).toFixed(1)} Z`;
 
+    const isDiving = Boolean(options.diving);
     dom.flightPath.setAttribute('d', lineD);
+    dom.flightPath.setAttribute('stroke', options.golden ? '#e0b96a' : isDiving ? '#f06565' : '#6ae855');
     dom.flightArea.setAttribute('d', areaD);
+    dom.flightArea.setAttribute('fill', isDiving ? 'url(#diveGrad)' : 'url(#trailGrad)');
+
+    if (dom.flightSegmentGlow && options.glowFrom) {
+      const p0 = toCoord(options.glowFrom.step, options.glowFrom.alt);
+      dom.flightSegmentGlow.setAttribute('d', `M ${p0.x.toFixed(1)} ${p0.y.toFixed(1)} L ${last.x.toFixed(1)} ${last.y.toFixed(1)}`);
+      dom.flightSegmentGlow.setAttribute('stroke', options.golden ? '#ffe082' : isDiving ? '#f06565' : '#a7f36b');
+      dom.flightSegmentGlow.setAttribute('opacity', '0.75');
+    }
 
     const leftPct = (last.x / width) * 100;
     const bottomPct = ((height - last.y) / height) * 100;
     dom.ballMarker.style.left = `${leftPct.toFixed(2)}%`;
     dom.ballMarker.style.bottom = `${bottomPct.toFixed(2)}%`;
+  }
+
+  /**
+   * Animate the golf ball climbing up or diving down after a guess,
+   * drawing its tracer arc and rolling the HUD altitude counter smoothly.
+   */
+  function animateBallFlight({ fromStep, fromAlt, toStep, toAlt, historyBefore, isGolden, isDialed, netDelta }) {
+    cancelFlightAnimation();
+    const goingUp = toAlt > fromAlt;
+    const goingDown = toAlt < fromAlt;
+    const durationMs = 820;
+    const startTs = performance.now();
+
+    dom.ballMarker.classList.remove('is-sinking');
+    if (goingUp) {
+      dom.ballMarker.classList.add('is-climbing');
+      dom.flightSky.classList.add('flight-climbing');
+    } else if (goingDown) {
+      dom.ballMarker.classList.add('is-diving');
+      dom.flightSky.classList.add('flight-diving');
+    }
+    if (isGolden) {
+      dom.ballMarker.classList.add('is-golden');
+    }
+
+    // Arc lift adds a natural golf-shot loft on climbs and a slight drop curve on dives
+    const arcBoost = goingUp
+      ? Math.min(700, Math.max(180, (toAlt - fromAlt) * 0.22))
+      : goingDown
+        ? -Math.min(220, Math.max(60, (fromAlt - toAlt) * 0.18))
+        : 0;
+
+    const frame = (now) => {
+      const t = Math.min(1, (now - startTs) / durationMs);
+      // Ease out cubic for snappy launch and smooth apex
+      const ease = 1 - Math.pow(1 - t, 3);
+      const curStep = fromStep + (toStep - fromStep) * ease;
+      const linearAlt = fromAlt + (toAlt - fromAlt) * ease;
+      const loft = Math.sin(t * Math.PI) * arcBoost;
+      const curAlt = Math.max(0, Math.min(MAX_ALTITUDE, linearAlt + loft));
+
+      updateFlightVisual(curAlt, curStep, {
+        historyOverride: historyBefore,
+        diving: goingDown,
+        golden: isGolden,
+        glowFrom: { step: fromStep, alt: fromAlt }
+      });
+
+      if (t < 1) {
+        state.flightAnimId = requestAnimationFrame(frame);
+      } else {
+        state.flightAnimId = null;
+        updateFlightVisual(toAlt, toStep, {
+          diving: goingDown,
+          golden: isGolden
+        });
+        dom.ballMarker.classList.remove('is-climbing', 'is-diving');
+        dom.flightSky.classList.remove('flight-climbing', 'flight-diving');
+        if (dom.flightSegmentGlow) {
+          dom.flightSegmentGlow.setAttribute('opacity', '0');
+        }
+        if (goingUp && (isDialed || isGolden)) {
+          dom.ballMarker.classList.add('is-burst');
+          setTimeout(() => dom.ballMarker.classList.remove('is-burst', 'is-golden'), 800);
+        } else {
+          dom.ballMarker.classList.remove('is-golden');
+        }
+        flashBallDelta(netDelta);
+      }
+    };
+
+    state.flightAnimId = requestAnimationFrame(frame);
   }
 
   function flashBallDelta(netYards) {
@@ -235,6 +396,7 @@
 
   function startRound(index) {
     stopRoundTimer();
+    cancelFlightAnimation();
     state.roundIndex = index;
     state.roundBaseAltitude = state.altitude;
     state.roundStartedAt = Date.now();
@@ -287,8 +449,10 @@
 
       if (elapsed <= Engine.GRACE_SECONDS) {
         dom.qSinkIndicator.textContent = 'Grace';
+        dom.ballMarker.classList.remove('is-sinking');
       } else {
         dom.qSinkIndicator.textContent = `-${sink} yds`;
+        dom.ballMarker.classList.add('is-sinking');
         if (remaining <= 7) {
           dom.timerWrap.classList.add('urgent');
           dom.timerBarFill.classList.add('urgent');
@@ -298,8 +462,8 @@
         }
       }
 
-      const frac = index + Math.min(0.65, (elapsed / Engine.ROUND_SECONDS) * 0.65);
-      updateFlightVisual(liveAlt, frac);
+      const frac = index + Math.min(0.5, (elapsed / Engine.ROUND_SECONDS) * 0.5);
+      updateFlightVisual(liveAlt, frac, { diving: elapsed > Engine.GRACE_SECONDS && liveAlt < state.roundBaseAltitude });
 
       if (remaining <= 0) {
         finishRound(null, true);
@@ -327,12 +491,25 @@
     const newAltitude = Engine.applyAltitude(state.roundBaseAltitude, result);
     const actualDelta = newAltitude - state.roundBaseAltitude;
 
+    const historyBefore = state.altitudeHistory.slice();
+    const fromStep = state.liveStepFraction;
+    const fromAlt = state.liveDisplayAltitude;
+    const toStep = state.roundIndex + 1;
+
     state.altitude = newAltitude;
     state.altitudeHistory.push(newAltitude);
     state.results.push({ ...result, question: q, actualDelta });
 
-    updateFlightVisual(newAltitude);
-    flashBallDelta(actualDelta);
+    animateBallFlight({
+      fromStep,
+      fromAlt,
+      toStep,
+      toAlt: newAltitude,
+      historyBefore,
+      isGolden: result.isGolden,
+      isDialed: result.isDialed,
+      netDelta: actualDelta
+    });
     renderHoleDots();
 
     // Populate reveal screen
@@ -374,27 +551,42 @@
 
     let store = loadStorage();
     if (!isSavedReplay && state.mode === 'daily') {
+      const serializedRounds = results.map((r) => ({
+        id: r.question.id,
+        prompt: r.question.prompt,
+        category: r.question.category,
+        guess: r.guess,
+        answer: r.answer,
+        unit: r.question.unit,
+        unitPosition: r.question.unitPosition,
+        type: r.question.type,
+        points: r.points,
+        isGolden: r.isGolden,
+        isDialed: r.isDialed,
+        rating: r.rating,
+        emoji: r.emoji,
+        timedOut: r.timedOut
+      }));
+
       store = recordDailyCompletion(state.dateKey, {
         puzzleNumber: state.puzzleNumber,
         altitude,
         totalPoints,
         altitudeHistory: state.altitudeHistory,
-        results: results.map((r) => ({
-          prompt: r.question.prompt,
-          category: r.question.category,
-          guess: r.guess,
-          answer: r.answer,
-          unit: r.question.unit,
-          unitPosition: r.question.unitPosition,
-          type: r.question.type,
-          points: r.points,
-          isGolden: r.isGolden,
-          isDialed: r.isDialed,
-          rating: r.rating,
-          emoji: r.emoji,
-          timedOut: r.timedOut
-        }))
+        results: serializedRounds
       });
+
+      syncDailyGameToCloudflare({
+        dateKey: state.dateKey,
+        puzzleNumber: state.puzzleNumber,
+        playerId: store.playerId,
+        altitude,
+        totalPoints,
+        streak: store.streak || 1,
+        rounds: serializedRounds
+      });
+    } else if (isSavedReplay && state.mode === 'daily') {
+      fetchDailyStats(state.dateKey, altitude);
     }
 
     if (isSavedReplay && Array.isArray(savedPayload.altitudeHistory)) {
