@@ -618,7 +618,8 @@
       dom.btnStartDaily.textContent = `View Today's Scorecard (${todayDone.altitude.toLocaleString('en-US')} yds)`;
       dom.startDailyStatus.textContent = `You already completed Daily Flight #${state.puzzleNumber}. Play Unlimited Practice or check back at 00:00 UTC.`;
     } else {
-      dom.startDailyStatus.textContent = `Daily Flight #${state.puzzleNumber} is live · ${Data.QUESTIONS.length} curated golf prompts in the bank.`;
+      dom.startDailyStatus.textContent = '';
+      dom.startDailyStatus.classList.add('hidden');
     }
   }
 
