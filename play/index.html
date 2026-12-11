@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>AutoStrike Flight — Daily Golf Estimation Game | AutoStrike Golf</title>
+  <meta name="description" content="How dialed is your golf IQ? Guess 7 daily golf numbers in 30 seconds each to climb to 10,000 yards. Free daily golf trivia & estimation game by AutoStrike Golf.">
+  <link rel="stylesheet" href="/style.css?v=polish">
+  <link rel="stylesheet" href="/play/play.css?v=20261211">
+  <link rel="icon" type="image/png" href="/logo-64.png?v=20261011">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261011">
+  <link rel="canonical" href="https://autostrikegolf.com/play/">
+  <script src="/openai-pixel.js"></script>
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="AutoStrike Flight — Daily Golf Estimation Game">
+  <meta property="og:description" content="7 daily golf prompts. 30 seconds each. Get dialed to climb as high as you can and share your flight score.">
+  <meta property="og:url" content="https://autostrikegolf.com/play/">
+  <meta property="og:image" content="https://autostrikegolf.com/og-share-v6.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="AutoStrike Flight — Daily Golf Estimation Game">
+  <meta name="twitter:description" content="7 daily golf prompts. 30 seconds each. Climb to 10,000 yards and share your score.">
+  <meta name="twitter:image" content="https://autostrikegolf.com/og-share-v6.jpg">
+</head>
+<body class="play-page">
+  <header class="play-header">
+    <div class="play-header-inner">
+      <a href="/" class="play-brand">
+        <img src="/logo.webp?v=20261011" alt="AutoStrike Golf" class="play-brand-logo">
+        <span class="play-brand-text">AutoStrike <span class="gold">Flight</span></span>
+      </a>
+      <div class="play-header-actions">
+        <button type="button" class="play-icon-btn" id="btn-how-to" aria-label="How to play">How to Play</button>
+        <a href="https://apps.apple.com/us/app/autostrike-golf/id6762587973" class="play-app-pill" id="header-download-btn">Get App</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="play-main">
+    <!-- FLIGHT ALTITUDE VISUALIZER -->
+    <section class="flight-stage" aria-label="Ball flight altitude tracker">
+      <div class="flight-hud">
+        <div class="hud-chip">
+          <span class="hud-label" id="hud-mode-label">Daily Flight #1</span>
+          <span class="hud-value" id="hud-hole-progress">Hole 1 / 7</span>
+        </div>
+        <div class="hud-chip hud-chip-altitude">
+          <span class="hud-label">Flight Altitude</span>
+          <span class="hud-value"><span id="hud-altitude">0</span> <small>yds</small></span>
+        </div>
+        <div class="hud-chip hud-chip-streak">
+          <span class="hud-label">Streak</span>
+          <span class="hud-value" id="hud-streak">0🔥</span>
+        </div>
+      </div>
+
+      <div class="flight-sky" id="flight-sky">
+        <div class="sky-altitude-lines" aria-hidden="true">
+          <span>10,000 yds</span>
+          <span>7,500 yds</span>
+          <span>5,000 yds</span>
+          <span>2,500 yds</span>
+          <span>0 yds</span>
+        </div>
+        <svg class="flight-svg" id="flight-svg" viewBox="0 0 640 180" preserveAspectRatio="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="trailGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#6ae855" stop-opacity="0.32" />
+              <stop offset="100%" stop-color="#6ae855" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+          <path id="flight-area" d="" fill="url(#trailGrad)"></path>
+          <path id="flight-path" d="" fill="none" stroke="#6ae855" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+        <div class="golf-ball-marker" id="golf-ball-marker" style="left: 6%; bottom: 10%;" aria-hidden="true">
+          <span class="ball-core">⛳</span>
+          <span class="ball-delta" id="ball-delta"></span>
+        </div>
+        <div class="flight-fairway" aria-hidden="true"></div>
+      </div>
+
+      <div class="hole-dots" id="hole-dots" aria-label="Round progress"></div>
+    </section>
+
+    <!-- START SCREEN -->
+    <section class="play-card" id="screen-start">
+      <p class="play-eyebrow">Daily Golf Estimation Game</p>
+      <h1 class="play-title">How dialed is your <span class="lime">golf IQ?</span></h1>
+      <p class="play-subtitle">
+        7 golf prompts. 30 seconds each. The closer your estimate, the higher your shot climbs — up to <strong>10,000 yards</strong>.
+      </p>
+
+      <div class="play-rules-strip">
+        <div class="rule-pill">
+          <span class="rule-icon">🎯</span>
+          <div>
+            <strong>Get Dialed</strong>
+            <span>Within ~1.5% earns +25 bonus pts</span>
+          </div>
+        </div>
+        <div class="rule-pill">
+          <span class="rule-icon">⭐</span>
+          <div>
+            <strong>1 Golden Hole</strong>
+            <span>Hidden 2× points round each day</span>
+          </div>
+        </div>
+        <div class="rule-pill">
+          <span class="rule-icon">⏱️</span>
+          <div>
+            <strong>Beat the Drop</strong>
+            <span>3s grace, then -4 yds/sec while thinking</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="start-actions">
+        <button type="button" class="btn-primary-golf" id="btn-start-daily">Play Today's Flight</button>
+        <button type="button" class="btn-secondary-golf" id="btn-start-practice">Unlimited Practice</button>
+      </div>
+      <p class="start-meta" id="start-daily-status"></p>
+    </section>
+
+    <!-- ACTIVE QUESTION SCREEN -->
+    <section class="play-card hidden" id="screen-play">
+      <div class="question-top">
+        <span class="category-badge" id="q-category">Iconic Holes</span>
+        <div class="timer-wrap" id="timer-wrap">
+          <span class="timer-dot"></span>
+          <span id="q-timer">30.0s</span>
+          <span class="sink-indicator" id="q-sink-indicator">Grace</span>
+        </div>
+      </div>
+
+      <div class="timer-bar-track">
+        <div class="timer-bar-fill" id="timer-bar-fill" style="width: 100%;"></div>
+      </div>
+
+      <h2 class="question-prompt" id="q-prompt">Loading golf prompt...</h2>
+
+      <form class="guess-form" id="guess-form" autocomplete="off">
+        <div class="guess-input-wrap">
+          <span class="unit-affix hidden" id="unit-prefix"></span>
+          <input
+            type="text"
+            inputmode="decimal"
+            id="guess-input"
+            class="guess-input"
+            placeholder="Enter your estimate"
+            aria-label="Your numeric estimate"
+            required
+          >
+          <span class="unit-affix hidden" id="unit-suffix"></span>
+        </div>
+        <div class="guess-actions">
+          <button type="submit" class="btn-primary-golf" id="btn-lock-guess">Lock In Shot</button>
+          <button type="button" class="btn-ghost-golf" id="btn-skip-round">Skip</button>
+        </div>
+        <p class="guess-error hidden" id="guess-error" role="alert"></p>
+      </form>
+    </section>
+
+    <!-- ROUND REVEAL SCREEN -->
+    <section class="play-card hidden" id="screen-reveal">
+      <div class="reveal-header">
+        <span class="rating-pill" id="reveal-rating-pill">On the Green</span>
+        <span class="golden-pill hidden" id="reveal-golden-pill">⭐ GOLDEN HOLE · 2× POINTS</span>
+      </div>
+
+      <div class="reveal-numbers">
+        <div class="reveal-stat">
+          <span class="reveal-stat-label">Your Shot</span>
+          <strong class="reveal-stat-value" id="reveal-guess">—</strong>
+        </div>
+        <div class="reveal-stat reveal-stat-answer">
+          <span class="reveal-stat-label">Actual Answer</span>
+          <strong class="reveal-stat-value lime" id="reveal-answer">—</strong>
+        </div>
+        <div class="reveal-stat">
+          <span class="reveal-stat-label">Flight Change</span>
+          <strong class="reveal-stat-value" id="reveal-delta">+0 yds</strong>
+        </div>
+      </div>
+
+      <p class="reveal-breakdown" id="reveal-breakdown"></p>
+      <p class="reveal-fact" id="reveal-fact"></p>
+
+      <button type="button" class="btn-primary-golf btn-full" id="btn-next-round">Next Hole →</button>
+    </section>
+
+    <!-- FINAL SUMMARY SCREEN -->
+    <section class="play-card hidden" id="screen-summary">
+      <div class="summary-top">
+        <span class="summary-badge" id="summary-rank-badge">⛳</span>
+        <div>
+          <p class="play-eyebrow" id="summary-eyebrow">Daily Flight #1 Complete</p>
+          <h2 class="summary-rank-title" id="summary-rank-title">Scratch Golfer</h2>
+        </div>
+      </div>
+
+      <div class="summary-score-row">
+        <div class="summary-metric">
+          <span class="summary-metric-label">Final Altitude</span>
+          <strong class="summary-metric-val lime" id="summary-altitude">0 yds</strong>
+        </div>
+        <div class="summary-metric">
+          <span class="summary-metric-label">Total Score</span>
+          <strong class="summary-metric-val" id="summary-points">0 / 1,000</strong>
+        </div>
+        <div class="summary-metric">
+          <span class="summary-metric-label">Daily Streak</span>
+          <strong class="summary-metric-val gold" id="summary-streak">1 day</strong>
+        </div>
+      </div>
+
+      <div class="summary-emoji-strip" id="summary-emoji-strip" aria-label="Round emoji grid"></div>
+
+      <div class="summary-actions">
+        <button type="button" class="btn-primary-golf" id="btn-share-score">Share Result</button>
+        <button type="button" class="btn-secondary-golf" id="btn-play-practice-again">Play Practice Flight</button>
+      </div>
+      <p class="share-feedback hidden" id="share-feedback" role="status"></p>
+
+      <!-- AUTOSTRIKE CONVERSION CARD -->
+      <div class="autostrike-cta-card">
+        <div class="cta-card-head">
+          <img src="/logo.webp?v=20261011" alt="AutoStrike Golf" class="cta-card-logo">
+          <div>
+            <h3>Know your real yardages on the course.</h3>
+            <p>AutoStrike Golf tracks every shot automatically with Apple Watch, gives live GPS + plays-like yardages, and costs <strong>$24.99/yr</strong> — not $99.99.</p>
+          </div>
+        </div>
+        <div class="cta-card-footer">
+          <span class="cta-promo-tag">🔥 First 1,000 users get 6 months Pro free</span>
+          <a href="https://apps.apple.com/us/app/autostrike-golf/id6762587973" class="btn-primary-golf btn-compact" id="summary-download-btn">Download AutoStrike Free</a>
+        </div>
+      </div>
+
+      <details class="summary-breakdown-details">
+        <summary>View all 7 holes</summary>
+        <div class="summary-rounds-list" id="summary-rounds-list"></div>
+      </details>
+
+      <p class="next-flight-note" id="next-flight-note"></p>
+    </section>
+  </main>
+
+  <!-- HOW TO PLAY MODAL -->
+  <div class="play-modal-overlay hidden" id="modal-how-to" role="dialog" aria-modal="true" aria-labelledby="how-to-title">
+    <div class="play-modal">
+      <button type="button" class="play-modal-close" id="btn-close-how-to" aria-label="Close">&times;</button>
+      <h2 id="how-to-title">How to Play AutoStrike Flight</h2>
+      <ul class="how-to-list">
+        <li><strong>7 Daily Golf Prompts:</strong> Everyone plays the same 7 estimation questions each day (resets at 00:00 UTC).</li>
+        <li><strong>30 Seconds per Shot:</strong> The first 3 seconds are a free grace period. After that, your ball drops <strong>4 yds/sec</strong> while you think.</li>
+        <li><strong>Climb Higher:</strong> Closer guesses earn up to 100 base points (1 pt = 10 yds climb).</li>
+        <li><strong>Pin High (Dialed) Bonus:</strong> Within ~1.5% (or exact year) earns <strong>+25 bonus points</strong>.</li>
+        <li><strong>Hidden Golden Hole:</strong> One random hole each game doubles all points earned (up to 250 pts / +2,500 yds).</li>
+        <li><strong>Max Altitude:</strong> 1,000 points = 10,000 yards.</li>
+      </ul>
+      <button type="button" class="btn-primary-golf btn-full" id="btn-got-it">Got It — Tee Off</button>
+    </div>
+  </div>
+
+  <!-- DESKTOP DOWNLOAD QR MODAL -->
+  <div class="play-modal-overlay hidden" id="modal-download" role="dialog" aria-modal="true" aria-labelledby="download-modal-title">
+    <div class="play-modal play-modal-center">
+      <button type="button" class="play-modal-close" id="btn-close-download" aria-label="Close">&times;</button>
+      <h2 id="download-modal-title">AutoStrike Golf for iOS</h2>
+      <p class="play-modal-sub">Scan with your iPhone camera to download free on the App Store.</p>
+      <div class="play-modal-qr">
+        <img src="/app-store-qr.png" alt="AutoStrike Golf App Store QR code">
+      </div>
+      <a href="https://apps.apple.com/us/app/autostrike-golf/id6762587973" target="_blank" rel="noopener" class="play-badge-link">
+        <img src="/app-store-badge.svg" alt="Download on the App Store">
+      </a>
+    </div>
+  </div>
+
+  <footer class="play-footer">
+    <p>Built by <a href="/">AutoStrike Golf</a> · <a href="/blog/">Blog</a> · <a href="/privacy.html">Privacy</a></p>
+  </footer>
+
+  <script src="/play/questions.js?v=20261211"></script>
+  <script src="/play/game-engine.js?v=20261211"></script>
+  <script src="/play/play.js?v=20261211"></script>
+</body>
+</html>
